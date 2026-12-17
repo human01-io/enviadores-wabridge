@@ -387,3 +387,59 @@ func TestLookupQuoteRefusesDeletedMessage(t *testing.T) {
 		t.Fatalf("a deleted message must not be quoted (its text would go back out): q=%+v err=%v", q, err)
 	}
 }
+
+// A transient store error on the plain inbound path is retried, not lost.
+func TestStoreInboundRetriesChatAndMessage(t *testing.T) {
+	fails := map[string]int{"wa_chats": 1, "wa_messages": 1}
+	b, db := newTestBridge(func(c testdb.Call) testdb.Result {
+		for tbl, n := range fails {
+			if n > 0 && strings.Contains(c.Query, tbl) {
+				fails[tbl]--
+				return testdb.Result{Err: driver.ErrBadConn}
+			}
+		}
+		return testdb.Result{}
+	})
+	b.storeInbound(store.Chat{JID: "chat@lid"}, store.Message{ID: "M1", ChatJID: "chat@lid"})
+	if got := len(calls(db, "wa_chats")); got != 2 {
+		t.Errorf("chat writes = %d, want 2 (one failed, one retried)", got)
+	}
+	if got := len(calls(db, "wa_messages")); got != 2 {
+		t.Errorf("message writes = %d, want 2", got)
+	}
+}
+
+// If the chat row never lands, the message (FK) is not attempted.
+func TestStoreInboundStopsWhenChatNeverWritten(t *testing.T) {
+	b, db := newTestBridge(func(c testdb.Call) testdb.Result {
+		if strings.Contains(c.Query, "wa_chats") {
+			return testdb.Result{Err: driver.ErrBadConn}
+		}
+		return testdb.Result{}
+	})
+	b.storeInbound(store.Chat{JID: "chat@lid"}, store.Message{ID: "M1", ChatJID: "chat@lid"})
+	if got := len(calls(db, "wa_messages")); got != 0 {
+		t.Errorf("message writes = %d, want 0", got)
+	}
+}
+
+// handleMessage writes the chat row exactly once per inbound message:
+// UpsertChat bumps unread_count, so a second write would double it.
+func TestHandleMessageUpsertsChatOnce(t *testing.T) {
+	b, db := newTestBridge(nil)
+	b.lidForPN = func(context.Context, types.JID) (types.JID, error) { return types.JID{}, nil }
+	evt := inboundEvt("IN-1")
+	evt.Info.Sender = evt.Info.Chat
+	evt.Info.Timestamp = time.Now()
+	evt.Message = &waProto.Message{Conversation: proto.String("hola")}
+	b.handleMessage(evt)
+	if got := len(calls(db, "wa_chats")); got != 1 {
+		t.Errorf("wa_chats writes = %d, want 1", got)
+	}
+	if got := len(calls(db, "INSERT")); got < 2 {
+		t.Logf("calls: %v", db.Calls())
+	}
+	if got := len(calls(db, "wa_messages")); got != 1 {
+		t.Errorf("wa_messages writes = %d, want 1", got)
+	}
+}
