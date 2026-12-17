@@ -35,6 +35,16 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      # A red main must not roll out to the office PC: gate before the tag
+      # is created and the release published.
+      - name: Vet and test
+        shell: pwsh
+        run: |
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { throw "go vet failed" }
+          go test ./...
+          if ($LASTEXITCODE -ne 0) { throw "go test failed" }
+
       - name: Bump tag
         id: tag
         uses: mathieudutour/github-tag-action@v6.2

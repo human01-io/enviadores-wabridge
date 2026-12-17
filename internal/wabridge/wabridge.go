@@ -612,7 +612,10 @@ func (b *Bridge) handleMessage(evt *events.Message) {
 		LastMessageFromMe:  fromMe,
 		IncrementUnread:    !fromMe,
 	}
-	if err := b.store.UpsertChat(ctx, chat); err != nil {
+	// A DB or tunnel hiccup must not lose the customer's message: WhatsApp
+	// does not re-deliver it, so both writes go through storeRetry like the
+	// edit and delete paths (fresh deadline per attempt, 3 attempts).
+	if err := storeRetry(func(c context.Context) error { return b.store.UpsertChat(c, chat) }); err != nil {
 		b.logger.Errorf("UpsertChat %s: %v", chatJID, err)
 		return
 	}
@@ -639,8 +642,23 @@ func (b *Bridge) handleMessage(evt *events.Message) {
 		Timestamp:         timestamp,
 		Status:            sql.NullString{String: defaultStatus(fromMe), Valid: true},
 	}
-	if err := b.store.InsertMessage(ctx, msg); err != nil {
-		b.logger.Errorf("InsertMessage %s: %v", evt.Info.ID, err)
+	b.storeInbound(chat, msg)
+}
+
+// storeInbound writes the chat row, then the message (its FK target). A DB or
+// tunnel hiccup must not lose the customer's message: WhatsApp does not
+// re-deliver it, so both writes go through storeRetry like the edit and delete
+// paths (3 attempts, fresh deadline each). If the chat row never lands the
+// message cannot be written either (FK), so it stops there. A retry after a
+// write that did land but timed out can count one extra unread: harmless next
+// to a lost message.
+func (b *Bridge) storeInbound(chat store.Chat, msg store.Message) {
+	if err := storeRetry(func(c context.Context) error { return b.store.UpsertChat(c, chat) }); err != nil {
+		b.logger.Errorf("UpsertChat %s: %v", chat.JID, err)
+		return
+	}
+	if err := storeRetry(func(c context.Context) error { return b.store.InsertMessage(c, msg) }); err != nil {
+		b.logger.Errorf("InsertMessage %s: %v", msg.ID, err)
 	}
 }
 
