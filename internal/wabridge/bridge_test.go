@@ -422,3 +422,24 @@ func TestStoreInboundStopsWhenChatNeverWritten(t *testing.T) {
 		t.Errorf("message writes = %d, want 0", got)
 	}
 }
+
+// handleMessage writes the chat row exactly once per inbound message:
+// UpsertChat bumps unread_count, so a second write would double it.
+func TestHandleMessageUpsertsChatOnce(t *testing.T) {
+	b, db := newTestBridge(nil)
+	b.lidForPN = func(context.Context, types.JID) (types.JID, error) { return types.JID{}, nil }
+	evt := inboundEvt("IN-1")
+	evt.Info.Sender = evt.Info.Chat
+	evt.Info.Timestamp = time.Now()
+	evt.Message = &waProto.Message{Conversation: proto.String("hola")}
+	b.handleMessage(evt)
+	if got := len(calls(db, "wa_chats")); got != 1 {
+		t.Errorf("wa_chats writes = %d, want 1", got)
+	}
+	if got := len(calls(db, "INSERT")); got < 2 {
+		t.Logf("calls: %v", db.Calls())
+	}
+	if got := len(calls(db, "wa_messages")); got != 1 {
+		t.Errorf("wa_messages writes = %d, want 1", got)
+	}
+}

@@ -599,7 +599,7 @@ func (b *Bridge) handleMessage(evt *events.Message) {
 		}
 	}
 
-	// Upsert chat row first (FK target for the message).
+	// The chat row (FK target) and the message are written by storeInbound.
 	preview := previewFor(msgType, body, mediaInfo)
 	chat := store.Chat{
 		JID:                chatJID,
@@ -612,14 +612,6 @@ func (b *Bridge) handleMessage(evt *events.Message) {
 		LastMessageFromMe:  fromMe,
 		IncrementUnread:    !fromMe,
 	}
-	// A DB or tunnel hiccup must not lose the customer's message: WhatsApp
-	// does not re-deliver it, so both writes go through storeRetry like the
-	// edit and delete paths (fresh deadline per attempt, 3 attempts).
-	if err := storeRetry(func(c context.Context) error { return b.store.UpsertChat(c, chat) }); err != nil {
-		b.logger.Errorf("UpsertChat %s: %v", chatJID, err)
-		return
-	}
-
 	locName, locAddress := locationFields(mediaInfo)
 	msg := store.Message{
 		ID:                evt.Info.ID,
@@ -1106,6 +1098,9 @@ func (b *Bridge) resolvePhone(ctx context.Context, evt *events.Message) sql.Null
 }
 
 func (b *Bridge) fetchProfilePicURL(ctx context.Context, jid types.JID) sql.NullString {
+	if b.client == nil {
+		return sql.NullString{}
+	}
 	pic, err := b.client.GetProfilePictureInfo(ctx, jid, nil)
 	if err != nil || pic == nil || pic.URL == "" {
 		return sql.NullString{}
