@@ -81,6 +81,10 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, up *media.Upl
 	}
 
 	client := whatsmeow.NewClient(deviceStore, clientLog)
+	// Ask the phone for messages that arrive as "unavailable" (common on a new
+	// contact's first one). Upstream does it only with this on; our old fork
+	// always did.
+	client.AutomaticMessageRerequestFromPhone = true
 
 	b := &Bridge{
 		cfg:      cfg,
