@@ -9,7 +9,7 @@ require (
 	github.com/pkg/sftp v1.13.6
 	go.mau.fi/whatsmeow v0.0.0-20261221172530-a05cc9d48b9a
 	golang.org/x/crypto v0.62.0
-	golang.org/x/image v0.40.0
+	golang.org/x/image v0.41.0
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/yaml.v3 v3.0.1
 )
