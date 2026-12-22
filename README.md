@@ -322,21 +322,12 @@ If any of those become important, they're small additions to `internal/wabridge`
 
 ## Pinning whatsmeow
 
-whatsmeow comes from the fork `human01-io/whatsmeow-fork` through a `replace`
-in `go.mod`. The fork's `bizwrapper-fix` branch is upstream `tulir/whatsmeow`
-plus one patch that skips the `<biz>` wrapper for
-`InteractiveResponseMessage` (without it WhatsApp rejects Meta Flow
-responses). celeste pins the same fork, so bump both together.
-
-To pull in upstream fixes:
+whatsmeow comes straight from upstream `tulir/whatsmeow` (until 2026-12-22 it
+was our fork; upstream now has the fork's one patch). When WhatsApp answers
+`Client outdated (405)`, update it, and do the same in celeste:
 
 ```bash
-cd whatsmeow-fork
-git fetch origin && git checkout bizwrapper-fix && git rebase origin/main
-go build ./... && git push --force-with-lease fork bizwrapper-fix
-cd ../enviadores-wabridge
-GOPROXY=direct go mod edit -replace go.mau.fi/whatsmeow=github.com/human01-io/whatsmeow-fork@<new-sha>
-GOPROXY=direct go mod tidy && go build ./... && go test ./...
+go get go.mau.fi/whatsmeow@latest && go mod tidy && go vet ./... && go test ./...
 ```
 
 Upstream sometimes raises the minimum Go version, so let `go mod tidy` move
